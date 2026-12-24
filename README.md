@@ -1,0 +1,147 @@
+# tickerbar
+
+**Broadcast-grade scrolling news/finance/history tickers, breaking-news crawlers, live stat ribbons, and YouTube chapter timeline progress bars — rendered CPU-only in Python.**
+
+![tickerbar live animated showcase](docs/demo.gif)
+
+---
+
+## Six Built-in Themes
+
+![tickerbar 6-theme proof sheet](docs/proof-sheet.png)
+
+| Theme ID | Mode | Description |
+|---|---|---|
+| `bloomberg-tape` | Scroll | Financial market ticker with amber masthead, tabular prices, green/red `▲`/`▼` delta pills, and live ticking clock |
+| `broadcast-news` | Scroll | Breaking-news lower crawler with beveled crimson badge, pulsing live indicator, diagonal alert wipe, and category tags |
+| `history-chronicle` | Timeline | Archival documentary era ribbon with double brushed-gold rules, gold-leaf progress fill, and diamond milestone markers |
+| `chapter-progress` | Chapters | Segmented YouTube chapter progress bar with active chapter index pill, luminous playhead glow, and tabular timecode |
+| `sport-scorebug` | Scorebug | High-energy broadcast stat/metric ribbon with angled bevel accents, condensed numerals, and delta badges |
+| `minimal-dark` | Scroll | Sleek frosted-obsidian editorial bottom bar with 1px top highlight and refined typography |
+
+---
+
+## Features
+
+- **2× Supersampled RGBA Rendering**: Crisp anti-aliased vector shapes, diagonal bevels, rounded pills, subtle top glass sheen, and smooth alpha edge-fade masks where scrolling tape glides behind pinned badges.
+- **Pixel-Accurate Sub-Pixel Loop Scrolling**: Seamless affine-resampled horizontal strip tiling with zero jitter at any FPS or scroll speed (`px/s`).
+- **Broadcast Mechanics**: Breaking-news diagonal alert flash/wipe, pulsing live indicator dots, animated chapter & historical timeline progress fill with milestone ticks.
+- **Transparent Alpha Video Export**:
+  - **PNG** (single RGBA frame)
+  - **GIF** (palette-optimized animated GIF)
+  - **WebM** (VP9 with `yuva420p` true alpha transparency for DaVinci Resolve, Premiere Pro, Final Cut, OBS, and FFmpeg overlays)
+  - **MP4** (H.264 `yuv420p` composited cleanly over configurable matte background)
+- **Local Dark-Mode Web UI (`tickerbar studio`)**: Interactive local HTTP server with theme selector, item/chapter JSON editor, speed/height/resolution/alpha controls, timeline scrubber, live preview, and one-click export.
+- **Zero GPU Required**: Pure Python + Pillow + NumPy (+ FFmpeg for video encoding).
+
+---
+
+## Installation
+
+```bash
+pip install git+https://github.com/proofgauge/tickerbar.git
+```
+
+For development:
+
+```bash
+git clone https://github.com/proofgauge/tickerbar.git
+cd tickerbar
+pip install -e ".[dev]"
+```
+
+> **Note**: FFmpeg (`ffmpeg` on `PATH`) is required for WebM and MP4 export and recommended for palette-optimized GIF export.
+
+---
+
+## Quick Start (CLI)
+
+List all built-in themes:
+
+```bash
+tickerbar themes
+```
+
+Render a transparent-alpha VP9 WebM financial ticker (1920×1080 overlay positioned at bottom):
+
+```bash
+tickerbar render \
+  --theme bloomberg-tape \
+  --width 1920 --height 88 --canvas-height 1080 --position bottom \
+  --fps 30 --duration 8 --speed 155 \
+  --item "NVDA|148.92|+3.42%|up" \
+  --item "SPX|6,118.40|+0.64%|up" \
+  --item "USD/JPY|153.42|-0.38%|down" \
+  -o market_tape.webm
+```
+
+Render a breaking-news crawler with alert wipe to MP4:
+
+```bash
+tickerbar render \
+  --theme broadcast-news \
+  --badge "BREAKING" --clock "UTC 14:30" \
+  --item "Central banks review Q1 liquidity framework||||ECONOMY" \
+  --item "Trans-Pacific 400 Tbps subsea cable enters service||||TECH" \
+  --duration 6 -o breaking.mp4
+```
+
+Render a historical documentary timeline or YouTube chapter progress bar from a JSON config:
+
+```bash
+tickerbar render --config chapters.json -o chapters.webm
+```
+
+Launch the local interactive Studio UI:
+
+```bash
+tickerbar studio --port 8765
+```
+
+Regenerate the proof sheet and demo GIF:
+
+```bash
+tickerbar proof-sheet -o docs/proof-sheet.png
+tickerbar demo -o docs/demo.gif
+```
+
+---
+
+## Python API
+
+```python
+from tickerbar import (
+    ChapterMarker,
+    TickerConfig,
+    TickerItem,
+    export_animation,
+    render_frame,
+)
+
+cfg = TickerConfig(
+    theme="chapter-progress",
+    width=1920,
+    height=112,
+    fps=30,
+    duration=10.0,
+    transparent=True,
+    chapters=[
+        ChapterMarker("01  Introduction", 0, 120),
+        ChapterMarker("02  Core Mechanism", 120, 420),
+        ChapterMarker("03  Case Study", 420, 780),
+        ChapterMarker("04  Conclusion", 780, 960),
+    ],
+)
+
+# Render a single RGBA Pillow Image at t = 3.5s
+frame = render_frame(cfg, t=3.5)
+
+# Export transparent-alpha VP9 WebM
+export_animation(cfg, "chapter_bar.webm")
+```
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
