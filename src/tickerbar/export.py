@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 from PIL import Image
 
+from tickerbar._encoder import frame_pipe
 from tickerbar._output import gif_delays, staged_output
 from tickerbar.models import TickerConfig
 from tickerbar.renderer import TickerRenderer
@@ -66,20 +66,11 @@ def export_gif(config: TickerConfig, output_path: str | Path) -> Path:
                 "0",
                 str(out),
             ]
-            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-            assert proc.stdin is not None
-            try:
+            with frame_pipe(
+                cmd, (w, h), "RGBA", total
+            ) as send:
                 for idx in range(total):
-                    frame = renderer.render_frame(idx / fps)
-                    proc.stdin.write(frame.tobytes())
-                proc.stdin.close()
-                stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-                ret = proc.wait()
-                if ret != 0:
-                    raise RuntimeError(f"ffmpeg GIF export failed (exit {ret}): {stderr[-400:]}")
-            finally:
-                if proc.stdin and not proc.stdin.closed:
-                    proc.stdin.close()
+                    send(renderer.render_frame(idx / fps))
             return final
 
         # Pure Pillow fallback
@@ -143,20 +134,11 @@ def export_webm(
             "4",
             str(out),
         ]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        assert proc.stdin is not None
-        try:
+        with frame_pipe(
+            cmd, (w, h), "RGBA", total
+        ) as send:
             for idx in range(total):
-                frame = renderer.render_frame(idx / fps)
-                proc.stdin.write(frame.tobytes())
-            proc.stdin.close()
-            stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-            ret = proc.wait()
-            if ret != 0:
-                raise RuntimeError(f"ffmpeg WebM export failed (exit {ret}): {stderr[-400:]}")
-        finally:
-            if proc.stdin and not proc.stdin.closed:
-                proc.stdin.close()
+                send(renderer.render_frame(idx / fps))
         return final
 
 
@@ -207,20 +189,11 @@ def export_mp4(
             "+faststart",
             str(out),
         ]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        assert proc.stdin is not None
-        try:
+        with frame_pipe(
+            cmd, (w, h), "RGBA", total
+        ) as send:
             for idx in range(total):
-                frame = renderer.render_frame(idx / fps)
-                proc.stdin.write(frame.tobytes())
-            proc.stdin.close()
-            stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-            ret = proc.wait()
-            if ret != 0:
-                raise RuntimeError(f"ffmpeg MP4 export failed (exit {ret}): {stderr[-400:]}")
-        finally:
-            if proc.stdin and not proc.stdin.closed:
-                proc.stdin.close()
+                send(renderer.render_frame(idx / fps))
         return final
 
 
