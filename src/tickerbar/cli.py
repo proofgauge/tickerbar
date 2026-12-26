@@ -106,12 +106,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "proof-sheet":
-        out = generate_proof_sheet(args.output, width=args.width)
+        try:
+            out = generate_proof_sheet(args.output, width=args.width)
+        except (ValueError, RuntimeError, OSError) as exc:
+            parser.error(str(exc))
         print(f"Wrote proof sheet: {out}")
         return 0
 
     if args.command == "demo":
-        out = generate_demo_gif(args.output, width=args.width, fps=args.fps, duration=args.duration)
+        try:
+            out = generate_demo_gif(args.output, width=args.width, fps=args.fps, duration=args.duration)
+        except (ValueError, RuntimeError, OSError) as exc:
+            parser.error(str(exc))
         print(f"Wrote demo GIF: {out}")
         return 0
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from tickerbar._encoder import frame_pipe
-from tickerbar._output import gif_delays, staged_output
+from tickerbar._output import final_delay, gif_delays, staged_output
 from tickerbar.models import TickerConfig
 from tickerbar.renderer import TickerRenderer
 
@@ -37,6 +37,7 @@ def export_gif(config: TickerConfig, output_path: str | Path) -> Path:
         renderer = TickerRenderer(config)
         total = config.total_frames
         fps = config.fps
+        hold = final_delay(total, fps)
 
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
@@ -64,6 +65,8 @@ def export_gif(config: TickerConfig, output_path: str | Path) -> Path:
                 vf,
                 "-loop",
                 "0",
+                "-final_delay",
+                str(hold),
                 str(out),
             ]
             with frame_pipe(

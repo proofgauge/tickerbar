@@ -1,5 +1,6 @@
 """Keep the previous export readable until its replacement is ready."""
 
+import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,3 +29,12 @@ def gif_delays(count: int, fps: float) -> list[int]:
         raise ValueError("GIF frame rate must be positive and at most 100 fps")
     ticks = [round(index * 100 / fps) for index in range(count + 1)]
     return [10 * (end - start) for start, end in zip(ticks[:-1], ticks[1:], strict=True)]
+
+
+def final_delay(count: int, fps: float) -> int:
+    """Hold the last GIF frame to the intended end, measured in centiseconds."""
+    if count < 1 or not 1 <= fps <= 100:
+        raise ValueError("GIF requires at least one frame at 1 to 100 fps")
+    # FFmpeg rounds each timestamp to the nearest tick, with ties rounded up.
+    last_start = math.floor((count - 1) * 100 / fps + 0.5)
+    return round(count * 100 / fps) - last_start

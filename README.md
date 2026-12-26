@@ -187,3 +187,16 @@ node tests/check-studio.cjs http://127.0.0.1:8000/
 
 Set `STUDIO_BROWSER` to `firefox` or `webkit` to run the same test with the
 corresponding installed Playwright browser.
+
+## Demo exports
+
+The GIF showcase uses the same checked frame pipe as regular video exports.
+An interrupted write leaves the previous GIF or proof sheet in place.
+Both the FFmpeg and Pillow paths round to 10 ms units on the GIF clock.
+The final FFmpeg frame is held until the rounded end of the timeline.
+For example, two frames at 30 fps play for 70 ms. The demo accepts 1 to 100 fps
+and a positive, finite duration. Some viewers enforce a minimum frame delay.
+The Pillow fallback retains all frames in memory and the FFmpeg palette filter
+may buffer the sequence.
+
+Run `python -m pytest -q tests/test_showcase_delivery.py` for the focused export checks.
