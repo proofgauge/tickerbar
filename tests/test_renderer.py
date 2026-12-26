@@ -31,6 +31,12 @@ def test_list_themes_has_six() -> None:
     assert len(list_themes()) == 6
 
 
+def test_zero_speed_keeps_the_strip_stationary() -> None:
+    config = TickerConfig(theme="minimal-dark", width=1000, height=84, scroll_speed=0, show_clock=False)
+    renderer = TickerRenderer(config)
+    assert renderer.render_frame(0.0).tobytes() == renderer.render_frame(0.5).tobytes()
+
+
 def test_subpixel_scrolling_advances_frames() -> None:
     cfg = TickerConfig(theme="bloomberg-tape", width=1000, height=84, scroll_speed=150.0)
     ren = TickerRenderer(cfg)

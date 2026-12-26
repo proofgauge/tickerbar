@@ -214,7 +214,7 @@ class TickerRenderer:
         vp_x0, vp_x1 = self._viewport_bounds
         vp_w = vp_x1 - vp_x0
         if self._strip is not None and vp_w > 0:
-            speed = self.config.scroll_speed if self.config.scroll_speed > 0 else theme.default_speed
+            speed = self.config.scroll_speed if self.config.scroll_speed >= 0 else theme.default_speed
             slice_img = self._strip.sample(t * speed)
             fade_px = min(52, vp_w // 7)
             slice_img = apply_horizontal_edge_fade(slice_img, fade_px, fade_px if self.config.show_clock else 20)

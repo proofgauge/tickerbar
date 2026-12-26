@@ -170,3 +170,20 @@ Set `TICKERBAR_ENCODER_TIMEOUT` to a positive number of seconds up to 86400
 before starting the process to change this limit. Slow storage and long
 finalization steps may need a larger allowance. This setting applies to
 the streaming writer only.
+
+### Check a ticker at its original resolution
+
+Use **Actual size** to examine text at native resolution. Scroll within the preview with a pointer or the arrow keys, then toggle it off to fit the frame. A speed of 0 now stops the strip, including in the CLI and Python renderer. Other theme effects may still animate.
+
+Editing settings clears the old preview. Invalid JSON stops a render or export before it reaches the renderer. The browser check covers eight widths, zoom, invalid data, zero speed, a dropped request, retry and a full-width PNG download.
+
+Start Studio on the loopback interface. With Node.js, Playwright and its Chromium
+browser installed for testing, run this command in another terminal from the
+repository root, substituting the local URL printed by Studio.
+
+```sh
+node tests/check-studio.cjs http://127.0.0.1:8000/
+```
+
+Set `STUDIO_BROWSER` to `firefox` or `webkit` to run the same test with the
+corresponding installed Playwright browser.
