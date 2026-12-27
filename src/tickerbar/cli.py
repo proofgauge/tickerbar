@@ -126,32 +126,39 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "render":
-        if args.config:
-            cfg = TickerConfig.from_json_file(args.config)
-        else:
-            theme = THEMES[args.theme]
-            items = [_parse_item_arg(raw) for raw in args.item]
-            cfg = TickerConfig(
-                theme=args.theme,
-                width=args.width,
-                height=args.height or theme.default_height,
-                canvas_height=args.canvas_height,
-                position=args.position,
-                fps=args.fps,
-                duration=args.duration,
-                scroll_speed=args.speed if args.speed is not None else theme.default_speed,
-                badge_text=args.badge,
-                sub_badge=args.sub_badge,
-                clock_text=args.clock,
-                show_clock=not args.no_clock,
-                alert_flash=not args.no_alert_flash,
-                progress=args.progress,
-                animate_progress=args.progress is None,
-                transparent=not args.opaque,
-                bg_color=args.bg,
-                items=items,
-            )
-        out = export_animation(cfg, Path(args.output), time_sec=args.time)
+        dest = Path(args.output)
+        try:
+            if args.config:
+                source = Path(args.config)
+                if source.resolve() == dest.resolve() or (dest.exists() and source.samefile(dest)):
+                    parser.error("--output and --config must be different files")
+                cfg = TickerConfig.from_json_file(source)
+            else:
+                theme = THEMES[args.theme]
+                items = [_parse_item_arg(raw) for raw in args.item]
+                cfg = TickerConfig(
+                    theme=args.theme,
+                    width=args.width,
+                    height=args.height or theme.default_height,
+                    canvas_height=args.canvas_height,
+                    position=args.position,
+                    fps=args.fps,
+                    duration=args.duration,
+                    scroll_speed=args.speed if args.speed is not None else theme.default_speed,
+                    badge_text=args.badge,
+                    sub_badge=args.sub_badge,
+                    clock_text=args.clock,
+                    show_clock=not args.no_clock,
+                    alert_flash=not args.no_alert_flash,
+                    progress=args.progress,
+                    animate_progress=args.progress is None,
+                    transparent=not args.opaque,
+                    bg_color=args.bg,
+                    items=items,
+                )
+            out = export_animation(cfg, dest, time_sec=args.time)
+        except (ValueError, TypeError, OverflowError, RuntimeError, OSError) as exc:
+            parser.error(str(exc))
         print(f"Rendered: {out}")
         return 0
 

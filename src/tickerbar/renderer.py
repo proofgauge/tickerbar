@@ -58,6 +58,51 @@ def _draw_text_y(
     return tw
 
 
+def _fit_label(text: str, font, width: int) -> str:
+    """Shorten a display label while leaving the source title intact."""
+    if measure_text(text, font)[0] <= width:
+        return text
+    if measure_text("…", font)[0] > width:
+        return ""
+    lo, hi = 0, len(text)
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if measure_text(text[:mid] + "…", font)[0] <= width:
+            lo = mid
+        else:
+            hi = mid
+    return text[:lo] + "…"
+
+
+def _chapter_segments(
+    chapters: list[ChapterMarker], left: int, right: int, gap: int, scale: int,
+) -> list[tuple[float, float]]:
+    """Map absolute chapter times onto a bounded rail, leaving time gaps visible."""
+    start = chapters[0].start_sec
+    total = chapters[-1].end_sec - start
+    previous_end = start
+    for chapter in chapters:
+        if not (math.isfinite(total) and previous_end <= chapter.start_sec < chapter.end_sec):
+            raise ValueError("Chapter times must be finite, increasing and non-overlapping")
+        previous_end = chapter.end_sec
+
+    # Share the space left after reserving a pixel per chapter and at most
+    # one quarter of the rail for separators. Subpixel segments may coalesce.
+    count = len(chapters)
+    span = right - left
+    gap = min(gap, span // (4 * count))
+    available = span - gap * (count - 1)
+    minimum = min(scale, available / count)
+    remaining = max(0.0, available - minimum * count)
+    segments = []
+    for i, chapter in enumerate(chapters):
+        offset = left + i * (minimum + gap)
+        x0 = offset + (chapter.start_sec - start) / total * remaining
+        x1 = offset + minimum + (chapter.end_sec - start) / total * remaining
+        segments.append((x0, min(right, x1)))
+    return segments
+
+
 def _rounded_mask(width: int, height: int, radius: int) -> Image.Image:
     scale = 2
     m = Image.new("L", (width * scale, height * scale), 0)
@@ -78,7 +123,7 @@ class TickerRenderer:
         self.chapters: list[ChapterMarker] = (
             list(config.chapters) if config.chapters else default_chapters_for_theme(config.theme)
         )
-        self.bar_w = max(320, config.width - 2 * config.margin_x)
+        self.bar_w = config.width - 2 * config.margin_x
         self.bar_h = config.height
         self._strip: HorizontalStrip | None = None
         self._viewport_bounds: tuple[int, int] = (0, self.bar_w)
@@ -431,39 +476,53 @@ class TickerRenderer:
             if progress >= m_frac - 0.01:
                 active_ch = ch
 
-        # Left archival cartouche
         left_w = max(230, int(w * 0.19)) * scale
-        d.rectangle([0, 2 * scale, left_w, sh - 2 * scale], fill=(29, 23, 17, 250))
-        d.line([(left_w, 12 * scale), (left_w, sh - 12 * scale)], fill=(209, 171, 98, 130), width=scale)
-
-        badge = self._badge_label().upper()
-        sub = self._sub_badge_label().upper()
-        f_era = load_font("serif-bold", max(14, int(h * 0.215)) * scale, badge)
-        f_sub = load_font("mono-medium", max(10, int(h * 0.135)) * scale, sub)
-        _draw_text_y(d, 24 * scale, sh * 0.36, badge, f_era, gold_bright)
-        _draw_text_y(d, 24 * scale, sh * 0.68, sub, f_sub, theme.text_muted)
-
-        # Right active milestone readout
         right_w = max(200, int(w * 0.165)) * scale
-        rx0 = sw - right_w
-        d.rectangle([rx0, 2 * scale, sw, sh - 2 * scale], fill=(26, 21, 16, 248))
-        d.line([(rx0, 12 * scale), (rx0, sh - 12 * scale)], fill=(209, 171, 98, 110), width=scale)
-
-        cur_year = active_ch.year or f"{int(progress * 100)}%"
-        cur_era = (active_ch.era or active_ch.title).upper()
-        f_ry = load_font("serif-bold", max(15, int(h * 0.24)) * scale, cur_year)
-        f_re = load_font("mono-medium", max(10, int(h * 0.13)) * scale, cur_era)
-        _draw_text_y(d, rx0 + 22 * scale, sh * 0.37, cur_year, f_ry, gold_bright)
-        _draw_text_y(d, rx0 + 22 * scale, sh * 0.69, cur_era, f_re, theme.text_muted)
-
-        # Center chronological timeline track
         pad_x = 46 * scale
         tx0 = left_w + pad_x
-        tx1 = rx0 - pad_x
-        track_w = max(100, tx1 - tx0)
-        track_y = sh * 0.50
+        tx1 = sw - right_w - pad_x
+        cur_year = active_ch.year or f"{int(progress * 100)}%"
         track_h = max(4, int(h * 0.055)) * scale
+        compact = tx1 - tx0 < max(100, (n_ch - 1) * 80) * scale
+        if compact:
+            # Keep the active milestone and the full rail when side panels
+            # would overlap the chapter labels or invert the track bounds.
+            tx0, tx1 = 18 * scale, sw - 18 * scale
+            track_y = sh * 0.70
+            title = active_ch.title
+            font_size = max(12, min(24, int(h * 0.22))) * scale
+            year_font = load_font("mono-bold", font_size, cur_year)
+            title_font = load_font("serif-bold", font_size, title)
+            year = _fit_label(cur_year, year_font, (tx1 - tx0) // 3)
+            year_x = tx1 - measure_text(year, year_font)[0]
+            title = _fit_label(title, title_font, year_x - tx0 - 12 * scale)
+            _draw_text_y(d, tx0, sh * 0.32, title, title_font, theme.text_primary)
+            _draw_text_y(d, year_x, sh * 0.32, year, year_font, gold_bright)
+        else:
+            track_y = sh * 0.50
+            # Left archival cartouche
+            d.rectangle([0, 2 * scale, left_w, sh - 2 * scale], fill=(29, 23, 17, 250))
+            d.line([(left_w, 12 * scale), (left_w, sh - 12 * scale)], fill=(209, 171, 98, 130), width=scale)
 
+            badge = self._badge_label().upper()
+            sub = self._sub_badge_label().upper()
+            f_era = load_font("serif-bold", max(14, int(h * 0.215)) * scale, badge)
+            f_sub = load_font("mono-medium", max(10, int(h * 0.135)) * scale, sub)
+            _draw_text_y(d, 24 * scale, sh * 0.36, badge, f_era, gold_bright)
+            _draw_text_y(d, 24 * scale, sh * 0.68, sub, f_sub, theme.text_muted)
+
+            # Right active milestone readout
+            rx0 = sw - right_w
+            d.rectangle([rx0, 2 * scale, sw, sh - 2 * scale], fill=(26, 21, 16, 248))
+            d.line([(rx0, 12 * scale), (rx0, sh - 12 * scale)], fill=(209, 171, 98, 110), width=scale)
+
+            cur_era = (active_ch.era or active_ch.title).upper()
+            f_ry = load_font("serif-bold", max(15, int(h * 0.24)) * scale, cur_year)
+            f_re = load_font("mono-medium", max(10, int(h * 0.13)) * scale, cur_era)
+            _draw_text_y(d, rx0 + 22 * scale, sh * 0.37, cur_year, f_ry, gold_bright)
+            _draw_text_y(d, rx0 + 22 * scale, sh * 0.69, cur_era, f_re, theme.text_muted)
+
+        track_w = tx1 - tx0
         # Track trough
         d.rounded_rectangle(
             [tx0, track_y - track_h / 2, tx1, track_y + track_h / 2],
@@ -512,6 +571,9 @@ class TickerRenderer:
             node_out = gold_bright if passed else gold_dim
             pts = [(mx, track_y - r), (mx + r, track_y), (mx, track_y + r), (mx - r, track_y)]
             d.polygon(pts, fill=node_fill, outline=node_out)
+
+            if compact:
+                continue
 
             # Year above
             yr_text = ch.year or _format_timecode(ch.start_sec)
@@ -566,22 +628,20 @@ class TickerRenderer:
 
         chapters = self.chapters or default_chapters_for_theme("chapter-progress")
         start_total = chapters[0].start_sec
-        end_total = max(start_total + 1.0, chapters[-1].end_sec)
-        total_dur = end_total - start_total
-
+        pad_x = int(max(24, w * 0.022)) * scale
+        gap = max(5, int(w * 0.0045)) * scale
+        segments = _chapter_segments(chapters, pad_x, sw - pad_x, gap, scale)
+        total_dur = chapters[-1].end_sec - start_total
         progress = self._progress_at(t)
         cur_sec = start_total + progress * total_dur
 
-        active_idx = 0
-        for i, ch in enumerate(chapters):
-            if ch.start_sec <= cur_sec <= ch.end_sec:
-                active_idx = i
-                break
-            if cur_sec > ch.end_sec:
-                active_idx = i
+        # Compare fractions directly. Multiplication can move an exact cut
+        # such as 29% of 100 seconds just before the next chapter.
+        active_idx = max(
+            i for i, ch in enumerate(chapters)
+            if (ch.start_sec - start_total) / total_dur <= progress
+        )
         active_ch = chapters[active_idx]
-
-        pad_x = int(max(24, w * 0.022)) * scale
         top_cy = sh * 0.31
 
         # Left chapter index pill: CH 03 / 05
@@ -605,31 +665,27 @@ class TickerRenderer:
             (125, 211, 252, 255),
         )
 
-        # Active chapter title
-        f_title = load_font("display-bold", max(14, int(h * 0.22)) * scale, active_ch.title)
-        _draw_text_y(d, pad_x + pw + 16 * scale, top_cy, active_ch.title, f_title, theme.text_primary)
-
-        # Right tabular timecode: 08:42 / 24:15
+        # Reserve the timecode before fitting the chapter title.
         tc_text = f"{_format_timecode(cur_sec - start_total)} / {_format_timecode(total_dur)}"
         f_tc = load_font("mono-bold", max(12, int(h * 0.185)) * scale, tc_text)
         tcw = measure_text(tc_text, f_tc)[0]
-        _draw_text_y(d, sw - pad_x - tcw, top_cy, tc_text, f_tc, theme.text_muted)
+        title_x = pad_x + pw + 16 * scale
+        title_right = sw - pad_x
+        if title_right - tcw - title_x >= 48 * scale:
+            _draw_text_y(d, title_right - tcw, top_cy, tc_text, f_tc, theme.text_muted)
+            title_right -= tcw + 12 * scale
+        f_title = load_font("display-bold", max(14, int(h * 0.22)) * scale, active_ch.title)
+        title = _fit_label(active_ch.title, f_title, title_right - title_x)
+        _draw_text_y(d, title_x, top_cy, title, f_title, theme.text_primary)
 
         # Segmented progress bar rail
         rail_y = sh * 0.64
         rail_h = max(8, int(h * 0.115)) * scale
-        rail_r = rail_h // 2
-        gap = max(5, int(w * 0.0045)) * scale
-        avail_w = (sw - 2 * pad_x) - gap * max(0, len(chapters) - 1)
-
-        cur_x = float(pad_x)
         f_seg = load_font("sans-medium", max(10, int(h * 0.125)) * scale)
 
         for i, ch in enumerate(chapters):
-            seg_w = max(24 * scale, avail_w * (ch.duration / total_dur))
-            seg_x0 = cur_x
-            seg_x1 = min(sw - pad_x, cur_x + seg_w)
-
+            seg_x0, seg_x1 = segments[i]
+            rail_r = min(rail_h / 2, (seg_x1 - seg_x0) / 2)
             # Base segment trough
             base_fill = (34, 44, 62, 240) if i != active_idx else (42, 56, 80, 255)
             d.rounded_rectangle(
@@ -646,12 +702,12 @@ class TickerRenderer:
                     fill=(56, 189, 248, 220),
                 )
             elif i == active_idx:
-                local_p = float(np.clip((cur_sec - ch.start_sec) / ch.duration, 0.0, 1.0))
+                local_p = float(np.clip((cur_sec - ch.start_sec) / (ch.end_sec - ch.start_sec), 0.0, 1.0))
                 fill_x1 = seg_x0 + (seg_x1 - seg_x0) * local_p
-                if fill_x1 > seg_x0 + 2:
+                if fill_x1 > seg_x0:
                     d.rounded_rectangle(
                         [seg_x0, rail_y - rail_h / 2, fill_x1, rail_y + rail_h / 2],
-                        radius=rail_r,
+                        radius=min(rail_r, (fill_x1 - seg_x0) / 2),
                         fill=(56, 189, 248, 255),
                     )
                     # Luminous playhead orb
@@ -673,8 +729,6 @@ class TickerRenderer:
             if lw < (seg_x1 - seg_x0) - 8 * scale:
                 lbl_c = (186, 230, 253, 255) if i == active_idx else (120, 136, 158, 210)
                 _draw_text_y(d, seg_x0 + 2 * scale, sh * 0.86, short_lbl, f_seg, lbl_c)
-
-            cur_x = seg_x1 + gap
 
         down = overlay.resize((w, h), Image.Resampling.LANCZOS)
         bar.alpha_composite(down, (0, 0))

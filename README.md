@@ -200,3 +200,46 @@ The Pillow fallback retains all frames in memory and the FFmpeg palette filter
 may buffer the sequence.
 
 Run `python -m pytest -q tests/test_showcase_delivery.py` for the focused export checks.
+
+## Reusable configs and precise chapter cuts
+
+Keep the settings file separate from the rendered file, even if the settings
+have no extension. The CLI rejects a shared path or a hard link to the input.
+`TickerConfig.to_json_file()` writes a temporary sibling first. A failed or
+short write leaves the previous JSON readable. Use a regular file in a
+writable directory for both settings and exports.
+
+Save the following as `plan.json` to test two short chapters at the end.
+
+```json
+{
+  "theme": "chapter-progress",
+  "width": 640, "height": 72, "canvas_height": 360, "position": "bottom",
+  "margin_x": 16, "margin_y": 12,
+  "duration": 1, "fps": 100, "progress_start": 0, "progress_end": 1,
+  "chapters": [
+    {"title": "Plan", "start_sec": 0, "end_sec": 98},
+    {"title": "Shapes", "start_sec": 98, "end_sec": 99},
+    {"title": "Finish", "start_sec": 99, "end_sec": 100}
+  ]
+}
+```
+
+```sh
+tickerbar render --config plan.json --time 0.98 -o shapes.png
+tickerbar render --config plan.json --time 0.99 -o finish.png
+```
+
+The one-second animation maps onto 100 seconds of chapter time. The two
+images should show chapters 2 and 3 respectively. Use finite, increasing
+chapter intervals without overlaps. A shared boundary selects the next
+title. Gaps leave space on the rail and retain the preceding title. With
+more chapters than available pixels, neighboring marks can merge. Narrow
+history bars show the active milestone and year above a compact timeline.
+
+Leave at least 320 px for the bar after both horizontal margins. For top
+or bottom placement, the bar height plus the vertical margin must fit
+inside the canvas. Use `python -m pytest tests/test_config_chapters.py`
+to check these examples and file safety. With FFmpeg, libvpx and ffprobe,
+the tests also decode WebM and compare timing, placement and composited
+pixels against the corresponding PNG frames.
