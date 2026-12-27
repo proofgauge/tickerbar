@@ -37,15 +37,15 @@ def _config():
     )
 
 
-@pytest.mark.parametrize("alias", ["config", "nested/../config", "link.png"])
+@pytest.mark.parametrize("alias", ["config", "nested/../config", "link.png", "nested/../link.png"])
 def test_render_cannot_replace_its_input(tmp_path, alias):
     source = tmp_path / "config"
     _config().to_json_file(source)
     original = source.read_bytes()
     dest = tmp_path / alias
-    if alias == "link.png":
+    if dest.name == "link.png":
         try:
-            dest.hardlink_to(source)
+            (tmp_path / "link.png").hardlink_to(source)
         except OSError:
             pytest.skip("Hard links unavailable")
     with pytest.raises(SystemExit) as error:
@@ -53,8 +53,8 @@ def test_render_cannot_replace_its_input(tmp_path, alias):
     assert error.value.code == 2
     assert source.read_bytes() == original
     assert not (tmp_path / "nested").exists()
-    if alias == "link.png":
-        assert source.samefile(dest)
+    if dest.name == "link.png":
+        assert source.samefile(tmp_path / "link.png")
 
 
 @pytest.mark.parametrize("fail", [True, False])

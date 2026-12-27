@@ -130,7 +130,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.config:
                 source = Path(args.config)
-                if source.resolve() == dest.resolve() or (dest.exists() and source.samefile(dest)):
+                # Resolve missing parent/.. segments before the hard-link check.
+                target = dest.resolve()
+                if source.resolve() == target or (target.exists() and source.samefile(target)):
                     parser.error("--output and --config must be different files")
                 cfg = TickerConfig.from_json_file(source)
             else:
