@@ -133,7 +133,36 @@ STUDIO_HTML = """<!doctype html>
     button.primary { background: var(--accent); color: #06101a; border-color: transparent; }
     button:hover { filter: brightness(1.1); }
     #status { font-size: 12px; color: var(--muted); margin-left: auto; }
-  </style>
+
+:root { color-scheme: dark; }
+input:focus-visible, select:focus-visible, textarea:focus-visible,
+button:focus-visible, a:focus-visible {
+  outline: 3px solid #88dbff;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+}
+
+.layout, .card, .field, .row, .preview-stage { min-width: 0; }
+.row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+input, select, textarea { min-width: 0; }
+#actual { margin-bottom: 10px; }
+#actual[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
+#stage:focus-visible { outline: 3px solid #88dbff; }
+#stage.actual { justify-content: flex-start; overflow: auto; }
+#stage.actual img { flex-shrink: 0; max-width: none; }
+#status { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  header { position: static; padding: 14px; }
+  header .sub { display: none; }
+  .layout { grid-template-columns: minmax(0, 1fr); padding: 8px; gap: 12px; }
+  .card { padding: 12px; }
+  .preview-stage { min-height: 110px; padding: 8px; }
+  .toolbar { flex-wrap: wrap; }
+  #status { width: 100%; margin: 0; }
+}
+</style>
 </head>
 <body>
   <header>
@@ -165,7 +194,7 @@ STUDIO_HTML = """<!doctype html>
       <div class="row">
         <div class="field">
           <label for="speed">Scroll Speed (px/s)</label>
-          <input id="speed" type="number" value="150" min="0" max="600" step="5" />
+          <input id="speed" type="number" title="Set to zero to pause scrolling" value="150" min="0" max="600" step="5" />
         </div>
         <div class="field">
           <label for="fps">FPS</label>
@@ -196,7 +225,8 @@ STUDIO_HTML = """<!doctype html>
 
     <section class="card">
       <h2>Live Preview &amp; Export</h2>
-      <div class="preview-stage">
+      <button type="button" aria-pressed="false" aria-controls="stage" id="actual">Actual size</button>
+      <div class="preview-stage" id="stage" role="region" aria-label="Ticker frame" tabindex="0">
         <img id="preview_img" alt="Ticker preview" />
       </div>
       <div class="field" style="margin-top:14px;">
@@ -209,15 +239,36 @@ STUDIO_HTML = """<!doctype html>
         <button onclick="exportFile('gif')">Export GIF</button>
         <button onclick="exportFile('webm')">Export WebM (Alpha)</button>
         <button onclick="exportFile('mp4')">Export MP4</button>
-        <span id="status">Ready</span>
+        <span id="status" role="status">Ready</span>
       </div>
     </section>
   </main>
 
   <script>
     let themesData = [];
+    let revision = 0, exporting = false, previewTimer;
+    const element = id => document.getElementById(id);
+    const statusText = message => { element('status').textContent = message; };
+
+    function invalidate() {
+      ++revision;
+      clearTimeout(previewTimer);
+      element('preview_img').removeAttribute('src');
+      statusText('Settings changed. Render a preview to check the new frame.');
+    }
+
+    element('actual').onclick = () => {
+      const stage = element('stage');
+      const actual = stage.classList.toggle('actual');
+      stage.scrollLeft = 0;
+      element('actual').setAttribute('aria-pressed', String(actual));
+      if (actual) stage.focus();
+    };
+
+    document.querySelector('.card').addEventListener('input', invalidate);
     async function init() {
       const res = await fetch('/api/themes');
+      if (!res.ok) throw new Error('Theme list unavailable.');
       themesData = await res.json();
       const sel = document.getElementById('theme');
       themesData.forEach(t => {
@@ -229,7 +280,8 @@ STUDIO_HTML = """<!doctype html>
       sel.addEventListener('change', onThemeChange);
       document.getElementById('time_slider').addEventListener('input', e => {
         document.getElementById('time_val').textContent = parseFloat(e.target.value).toFixed(2);
-        refreshPreview();
+        invalidate();
+        previewTimer = setTimeout(refreshPreview, 100);
       });
       onThemeChange();
     }
@@ -250,16 +302,38 @@ STUDIO_HTML = """<!doctype html>
       const themeId = document.getElementById('theme').value;
       const t = themesData.find(x => x.id === themeId);
       const isTimeline = t && (t.mode === 'timeline' || t.mode === 'chapters');
-      let parsed = [];
-      try { parsed = JSON.parse(document.getElementById('items_json').value); } catch (e) {}
-      const dur = parseFloat(document.getElementById('duration').value) || 4.0;
-      document.getElementById('time_slider').max = dur;
+      if (!t) throw new Error('Select a theme before rendering.');
+      const input = element('items_json');
+      input.removeAttribute('aria-invalid');
+      let parsed;
+      try {
+        parsed = JSON.parse(input.value);
+        if (!Array.isArray(parsed) || !parsed.every(row =>
+            row && typeof row === 'object' && !Array.isArray(row))) {
+          throw new Error();
+        }
+      } catch {
+        input.setAttribute('aria-invalid', 'true');
+        throw new Error('Items / Chapters must be a JSON array of objects.');
+      }
+      function number(id) {
+        const control = element(id);
+        const value = control.valueAsNumber;
+        if (!Number.isFinite(value) || !control.validity.valid) {
+          throw new Error('Check ' + control.labels[0].textContent + ' and its allowed range.');
+        }
+        return value;
+      }
+      const dur = number('duration');
+      const slider = element('time_slider');
+      slider.max = String(dur);
+      element('time_val').textContent = slider.valueAsNumber.toFixed(2);
       return {
         theme: themeId,
-        width: parseInt(document.getElementById('width').value, 10) || 1920,
-        height: parseInt(document.getElementById('height').value, 10) || 92,
-        scroll_speed: parseFloat(document.getElementById('speed').value) || 140,
-        fps: parseInt(document.getElementById('fps').value, 10) || 30,
+        width: number('width'),
+        height: number('height'),
+        scroll_speed: number('speed'),
+        fps: number('fps'),
         duration: dur,
         badge_text: document.getElementById('badge').value.trim(),
         clock_text: document.getElementById('clock').value.trim(),
@@ -271,48 +345,68 @@ STUDIO_HTML = """<!doctype html>
       };
     }
 
-    async function refreshPreview() {
-      const st = document.getElementById('status');
-      st.textContent = 'Rendering...';
-      const res = await fetch('/api/preview', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(buildPayload())
-      });
-      const data = await res.json();
-      if (data.image_base64) {
-        document.getElementById('preview_img').src = 'data:image/png;base64,' + data.image_base64;
-        st.textContent = 'Rendered ' + data.width + 'x' + data.height + 'px';
-      } else {
-        st.textContent = data.error || 'Error';
-      }
-    }
-
-    async function exportFile(fmt) {
-      const st = document.getElementById('status');
-      st.textContent = 'Exporting ' + fmt.toUpperCase() + '...';
-      const payload = buildPayload();
-      payload.format = fmt;
-      const res = await fetch('/api/export', {
+    async function renderRequest(path, payload) {
+      const res = await fetch(path, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
-        st.textContent = 'Export failed';
-        return;
+        const detail = await res.json().catch(() => ({}));
+        throw new Error(detail.error || 'Renderer returned HTTP ' + res.status);
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'tickerbar-' + payload.theme + '.' + fmt;
-      a.click();
-      URL.revokeObjectURL(url);
-      st.textContent = 'Downloaded ' + fmt.toUpperCase();
+      return res;
     }
 
-    init();
+    async function refreshPreview() {
+      invalidate();
+      const current = revision;
+      statusText('Rendering…');
+      try {
+        const res = await renderRequest('/api/preview', buildPayload());
+        const data = await res.json();
+        if (current !== revision) return;
+        if (!data.image_base64) throw new Error('Missing image.');
+        element('preview_img').src = 'data:image/png;base64,' + data.image_base64;
+        statusText('Rendered ' + data.width + '×' + data.height + 'px');
+      } catch (error) {
+        if (current === revision) statusText('Preview unavailable. ' + error.message);
+      }
+    }
+
+    async function exportFile(fmt) {
+      if (exporting) return;
+      clearTimeout(previewTimer);
+      const current = ++revision;
+      exporting = true;
+      const buttons = document.querySelectorAll('.toolbar button');
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        const payload = buildPayload();
+        payload.format = fmt;
+        statusText('Exporting ' + fmt.toUpperCase() + '…');
+        const res = await renderRequest('/api/export', payload);
+        const blob = await res.blob();
+        if (current !== revision) return;
+        const url = URL.createObjectURL(blob);
+        try {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'tickerbar-' + payload.theme + '.' + fmt;
+          a.click();
+          statusText('Download started for ' + fmt.toUpperCase());
+        } finally {
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        }
+      } catch (error) {
+        if (current === revision) statusText('Export failed. ' + error.message);
+      } finally {
+        exporting = false;
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    }
+
+    init().catch(() => statusText('Theme list unavailable. Reload the page to retry.'));
   </script>
 </body>
 </html>

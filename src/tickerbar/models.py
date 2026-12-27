@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+
+from tickerbar._output import staged_output
 
 ThemeId = Literal[
     "bloomberg-tape",
@@ -115,10 +118,19 @@ class TickerConfig:
             raise ValueError("height must be at least 48px")
         if self.fps < 1 or self.fps > 120:
             raise ValueError("fps must be between 1 and 120")
-        if self.duration <= 0:
-            raise ValueError("duration must be positive")
+        if not math.isfinite(self.duration) or self.duration <= 0:
+            raise ValueError("duration must be finite and positive")
+        values = (self.progress, self.progress_start, self.progress_end)
+        if any(p is not None and not math.isfinite(p) for p in values):
+            raise ValueError("progress values must be finite")
         if self.canvas_height is not None and self.canvas_height < self.height:
             raise ValueError("canvas_height must be >= height")
+        if self.margin_x < 0 or self.width - 2 * self.margin_x < 320:
+            raise ValueError("margin_x must be non-negative and leave at least 320px for the bar")
+        if self.margin_y < 0 or (
+            self.position in ("top", "bottom") and self.height + self.margin_y > self.output_height
+        ):
+            raise ValueError("margin_y must be non-negative and fit the bar within the canvas")
 
     @property
     def output_height(self) -> int:
@@ -160,8 +172,11 @@ class TickerConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TickerConfig:
-        raw_items = data.get("items") or []
-        raw_chapters = data.get("chapters") or []
+        raw_items = data.get("items", [])
+        raw_chapters = data.get("chapters", [])
+        for key, entries in (("items", raw_items), ("chapters", raw_chapters)):
+            if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
+                raise ValueError(f"{key} must be an array of objects")
         return cls(
             theme=data.get("theme", "bloomberg-tape"),
             width=int(data.get("width", 1920)),
@@ -194,10 +209,16 @@ class TickerConfig:
     @classmethod
     def from_json_file(cls, path: str | Path) -> TickerConfig:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("Expected a JSON object for the ticker configuration")
         return cls.from_dict(payload)
 
     def to_json_file(self, path: str | Path) -> None:
-        Path(path).write_text(json.dumps(self.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+        """Save complete JSON beside the destination before replacing the previous file."""
+        text = json.dumps(self.to_dict(), indent=2, ensure_ascii=False, allow_nan=False)
+        with staged_output(Path(path)) as staged:
+            if staged.write_text(text, encoding="utf-8") != len(text):
+                raise OSError("Incomplete configuration write")
 
 
 @dataclass(slots=True)

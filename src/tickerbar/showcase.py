@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 import shutil
-import subprocess
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from tickerbar._encoder import frame_pipe
+from tickerbar._output import final_delay, gif_delays, staged_output
 from tickerbar.fonts import load_font, measure_text
 from tickerbar.models import ThemeId, TickerConfig
 from tickerbar.renderer import TickerRenderer
@@ -180,7 +182,8 @@ def generate_proof_sheet(output_path: str | Path, width: int = 1920) -> Path:
         (100, 116, 139, 255),
     )
 
-    canvas.convert("RGB").save(out, format="PNG", optimize=True)
+    with staged_output(out) as path:
+        canvas.convert("RGB").save(path, format="PNG", optimize=True)
     return out
 
 
@@ -192,8 +195,11 @@ def generate_demo_gif(
     duration: float = 4.0,
 ) -> Path:
     """Generate a smooth animated multi-ribbon demo GIF showing live scrolling & chapter progress."""
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("GIF duration must be positive and finite")
+    if not 1 <= fps <= 100:
+        raise ValueError("Choose 1 to 100 fps for a GIF")
     out = Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
 
     pad_x = 36
     bar_w = width - 2 * pad_x
@@ -269,53 +275,45 @@ def generate_demo_gif(
             frame.alpha_composite(bar, (pad_x, sy + 22))
         return frame
 
-    if ffmpeg:
-        vf = (
-            "split[s0][s1];"
-            "[s0]palettegen=max_colors=256:stats_mode=diff[p];"
-            "[s1][p]paletteuse=dither=sierra2_4a"
-        )
-        cmd = [
-            ffmpeg,
-            "-y",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgba",
-            "-s",
-            f"{width}x{height}",
-            "-r",
-            str(fps),
-            "-i",
-            "-",
-            "-vf",
-            vf,
-            "-loop",
-            "0",
-            str(out),
-        ]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        assert proc.stdin is not None
-        try:
-            for i in range(total_frames):
-                proc.stdin.write(render_composite(i).tobytes())
-            proc.stdin.close()
-            stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-            ret = proc.wait()
-            if ret != 0:
-                raise RuntimeError(f"ffmpeg demo GIF failed: {stderr[-400:]}")
-        finally:
-            if proc.stdin and not proc.stdin.closed:
-                proc.stdin.close()
-        return out
-
-    frames = [render_composite(i).convert("RGB") for i in range(total_frames)]
-    frames[0].save(
-        out,
-        format="GIF",
-        save_all=True,
-        append_images=frames[1:],
-        duration=int(round(1000.0 / fps)),
-        loop=0,
-    )
+    with staged_output(out) as path:
+        if ffmpeg:
+            vf = (
+                "split[s0][s1];"
+                "[s0]palettegen=max_colors=256:stats_mode=diff[p];"
+                "[s1][p]paletteuse=dither=sierra2_4a"
+            )
+            cmd = [
+                ffmpeg,
+                "-y",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "-s",
+                f"{width}x{height}",
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+                "-vf",
+                vf,
+                "-loop",
+                "0",
+                "-final_delay",
+                str(final_delay(total_frames, fps)),
+                str(path),
+            ]
+            with frame_pipe(cmd, (width, height), "RGBA", total_frames) as send:
+                for i in range(total_frames):
+                    send(render_composite(i))
+        else:
+            frames = [render_composite(i).convert("RGB") for i in range(total_frames)]
+            frames[0].save(
+                path,
+                format="GIF",
+                save_all=True,
+                append_images=frames[1:],
+                duration=gif_delays(total_frames, fps),
+                loop=0,
+            )
     return out
